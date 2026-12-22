@@ -1,0 +1,39 @@
+name: Recover fee payments
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: fee-payment-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: ${{ vars.PAYMENT_RECOVERY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run authenticated payment recovery
+        env:
+          RECOVERY_URL: ${{ vars.PAYMENT_RECOVERY_URL }}
+          RECOVERY_SECRET: ${{ secrets.PAYMENT_RECOVERY_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse
+          url = urllib.parse.urlparse(os.environ['RECOVERY_URL'])
+          if url.scheme != 'https' or url.path != '/api/cron/payment-recovery' or url.username or url.password or url.query or url.fragment:
+              raise SystemExit('Configure the public HTTPS payment recovery endpoint')
+          if not os.environ.get('RECOVERY_SECRET'):
+              raise SystemExit('Configure the repository PAYMENT_RECOVERY_SECRET')
+          PY
+          curl --fail --silent --show-error --max-time 270 \
+            --header "Authorization: Bearer $RECOVERY_SECRET" \
+            "$RECOVERY_URL" > recovery.json
+          python3 - <<'PY'
+          import json
+          with open('recovery.json') as response:
+              result = json.load(response)
+          print(json.dumps(result))
+          if result.get('recent', {}).get('failed') or result.get('transfers', {}).get('failed') or any(item.get('status') == 'failed' for item in result.get('queued', [])):
+              raise SystemExit('Some payment recovery work needs retry; inspect the saved processing history')
+          PY
