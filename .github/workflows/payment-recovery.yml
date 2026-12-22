@@ -33,7 +33,7 @@ jobs:
           import json
           with open('recovery.json') as response:
               result = json.load(response)
-          print(json.dumps(result))
           if result.get('recent', {}).get('failed') or result.get('transfers', {}).get('failed') or any(item.get('status') == 'failed' for item in result.get('queued', [])):
               raise SystemExit('Some payment recovery work needs retry; inspect the saved processing history')
+          print('Payment recovery completed')
           PY
